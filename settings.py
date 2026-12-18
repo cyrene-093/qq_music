@@ -593,9 +593,17 @@ class MusicSettingsStore:
                     ls = getattr(bot, 'log_service', None)
                     if not ls:
                         continue
-                    rows = ls.query_data(
-                        'SELECT group_id, group_member_num, users, group_name FROM groups_users'
-                    ) or []
+                    # 2.1.0 起成员已迁到 group_members。优先使用平台人数，缺失时才计数。
+                    columns = {r['name'] for r in ls.query_data('PRAGMA table_info(groups_users)') or []}
+                    if 'users' in columns:
+                        sql = 'SELECT group_id, group_member_num, users, group_name FROM groups_users'
+                    else:
+                        sql = (
+                            'SELECT g.group_id, g.group_name, CASE WHEN g.group_member_num > 0 '
+                            'THEN g.group_member_num ELSE (SELECT COUNT(*) FROM group_members m '
+                            'WHERE m.group_id=g.group_id) END AS group_member_num FROM groups_users g'
+                        )
+                    rows = ls.query_data(sql) or []
                     for row in rows:
                         gid = str(row.get('group_id') or '').strip()
                         if not gid:
